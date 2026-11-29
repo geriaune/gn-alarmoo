@@ -27,6 +27,12 @@ vendors that code — those version numbers and issue/PR links refer to the
 - **`rgb_order: GRB` renamed to `channel_colors: GRB`** on the status LED
   (`esp32_rmt_led_strip`) in the v2 configs. ESPHome 2026.9 deprecates
   `rgb_order`, and it is removed in 2027.3.0. No change in behaviour.
+
+### Fixed
+- **No more `parse_esphome_version() is deprecated` warning.** The bundled
+  `stream_server` component now reads ESPHome's version string itself, ahead of
+  the function's removal in ESPHome 2027.2.0. It still requests UART RX
+  loop-wakeups only on ESPHome 2025.12 to 2026.2. No change in behaviour.
 - **Vendored microlink updated** to the copy shipped in upstream
   `Csontikka/esphome-tailscale` `3f53e67` (v0.5.33, 2026-11-29). The previous
   copy matched upstream `2527581` (v0.5.4, 2026-07-29). This pulls in the
