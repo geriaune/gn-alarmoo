@@ -13,7 +13,20 @@ vendors that code — those version numbers and issue/PR links refer to the
 
 ## [Unreleased]
 
+### Security
+- **OTA uploads are encrypted in all `paradox-*.yaml` configs.** `ota:` now
+  uses `encryption:`, which reuses the `api:` encryption key, in place of the
+  placeholder `password:`. Firmware images are now encrypted and authenticated
+  instead of being sent in plaintext behind a password, and about 3.5 KB of
+  flash is freed. **Requires ESPHome 2026.9.0 or newer.** A device that already
+  runs a password-protected firmware needs one migration install first: keep
+  its old `password:` and uncomment `allow_plaintext_upload: true`, install,
+  then remove both lines. The configs explain this in comments.
+
 ### Changed
+- **`rgb_order: GRB` renamed to `channel_colors: GRB`** on the status LED
+  (`esp32_rmt_led_strip`) in the v2 configs. ESPHome 2026.9 deprecates
+  `rgb_order`, and it is removed in 2027.3.0. No change in behaviour.
 - **Vendored microlink updated** to the copy shipped in upstream
   `Csontikka/esphome-tailscale` `3f53e67` (v0.5.33, 2026-11-29). The previous
   copy matched upstream `2527581` (v0.5.4, 2026-07-29). This pulls in the

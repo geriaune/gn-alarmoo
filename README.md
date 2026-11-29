@@ -201,6 +201,10 @@ differences from upstream as of **v2.0.2**:
   relay with a private or self-signed CA.
 - **An expired node key is replaced and the VPN restarts on its own**, without
   a reboot.
+- **OTA uploads are encrypted** with the `api:` encryption key
+  (`ota: encryption:`) in place of an OTA password. This needs ESPHome 2026.9.0
+  or newer. See the comments in the `ota:` block for the one-time migration of a
+  device flashed with a password.
 - **Logger defaults to `level: INFO`** (per upstream's own recommendation) to
   suppress noisy Tailscale/microlink debug messages on the serial console;
   switch to `DEBUG` if you need the verbose output.
