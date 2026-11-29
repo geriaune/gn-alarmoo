@@ -13,6 +13,29 @@ vendors that code — those version numbers and issue/PR links refer to the
 
 ## [Unreleased]
 
+### Changed
+- **Vendored microlink updated** to the copy shipped in upstream
+  `Csontikka/esphome-tailscale` `3f53e67` (v0.5.33, 2026-11-29). The previous
+  copy matched upstream `2527581` (v0.5.4, 2026-07-29). This pulls in the
+  upstream microlink fixes from v0.5.5 to v0.5.33, including: single-core chips
+  (ESP32-C3) no longer trip the task watchdog while connecting, the tunnel MTU
+  is now 1280, WireGuard key and handshake lifetimes follow the protocol, an
+  expired node key is replaced instead of being fatal, and DERP and DISCO are
+  more reliable. `components/tailscale` stays on the 0.5.4-based code apart from the two
+  changes below; the new microlink API is all additions.
+- **DERP relay TLS certificates are now verified by default.** New
+  `derp_tls_verify:` option under `tailscale:` (default `true`), checked
+  against the ESP-IDF public-CA bundle. Before, the DERP relay's certificate
+  was never checked. Set `derp_tls_verify: false` only for a self-hosted relay
+  with a private or self-signed CA. If verification fails, the boot log says so.
+  The control-plane connection was already verified.
+- **An expired node key no longer needs a reboot.** When microlink replaces an
+  expired node key while running, the component now stops the instance and
+  starts a fresh one that registers with the new key.
+- Our local `/key?v=88` fix is now upstream and was dropped. The two
+  `__attribute__((unused))` warning silencers (`ml_h2.c`, `nacl_box.c`) were
+  applied again.
+
 ## [2.2.1] — 2026-08-18
 
 Documentation-only patch on top of v2.2.0. No functional change: the added line

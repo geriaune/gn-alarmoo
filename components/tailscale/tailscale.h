@@ -42,6 +42,7 @@ class TailscaleComponent : public Component {
   void set_hostname(const std::string &hostname) { this->hostname_ = hostname; }
   void set_max_peers(uint8_t max) { this->max_peers_ = max; }
   void set_login_server(const std::string &server) { this->login_server_ = server; }
+  void set_derp_tls_verify(bool enabled) { this->derp_tls_verify_ = enabled; }
 #ifdef USE_SWITCH
   void set_debug_log_switch(switch_::Switch *sw) { this->debug_log_switch_ = sw; }
 #endif
@@ -164,6 +165,7 @@ class TailscaleComponent : public Component {
   uint32_t last_sensor_publish_ms_{0};
   uint32_t microlink_start_ms_{0};
   bool registration_failed_logged_{false};
+  bool derp_tls_verify_{true};  // secure by default
   bool initial_publish_done_{false};
   std::atomic<bool> vpn_stopping_{false};
 

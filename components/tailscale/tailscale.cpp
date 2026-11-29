@@ -136,6 +136,7 @@ void TailscaleComponent::start_microlink_() {
   config.device_name = this->hostname_.empty() ? nullptr : this->hostname_.c_str();
   config.max_peers = this->max_peers_;
   config.ctrl_host = this->login_server_.empty() ? nullptr : this->login_server_.c_str();
+  config.derp_tls_verify = this->derp_tls_verify_;
 
   // Mask the auth key: show only the prefix so "tskey-auth-..." vs "tskey-client-..."
   // is still distinguishable in logs without leaking the secret portion.
@@ -177,6 +178,26 @@ void TailscaleComponent::start_microlink_() {
 }
 
 void TailscaleComponent::loop() {
+  // microlink replaced an expired node key while running: the new key is saved,
+  // but the WireGuard interface and DERP session still use the old one. Only a
+  // new instance registers with the new key, so stop this one; the start block
+  // below brings up a fresh instance once the stop task has finished.
+  if (this->ml_ != nullptr && !s_stop_in_progress.load() && microlink_restart_requested(this->ml_)) {
+    ESP_LOGW(TAG, "Node key replaced - restarting the VPN instance");
+    this->connection_count_ = 0;
+    this->microlink_start_ms_ = 0;
+    this->registration_failed_logged_ = false;
+    s_active_ml.store(nullptr);
+    microlink_set_state_callback(this->ml_, nullptr, nullptr);
+    microlink_set_peer_callback(this->ml_, nullptr, nullptr);
+    microlink_t *old_ml = this->ml_;
+    this->ml_ = nullptr;
+    s_stop_in_progress.store(true);
+    s_stop_start_ms = millis();
+    xTaskCreatePinnedToCore(microlink_stop_task, "ml_stop", 4096, old_ml, 1, nullptr, 0);
+    this->state_changed_ = true;
+  }
+
   // Start microlink only after network is connected (and user hasn't disabled)
   if (this->ml_ == nullptr && network::is_connected()) {
     if (this->tailscale_user_enabled_ && !this->vpn_stopping_) {
@@ -351,6 +372,7 @@ void TailscaleComponent::dump_config() {
   if (!this->login_server_.empty()) {
     ESP_LOGCONFIG(TAG, "  Login Server: %s", this->login_server_.c_str());
   }
+  ESP_LOGCONFIG(TAG, "  DERP TLS Verify: %s", this->derp_tls_verify_ ? "on" : "off (private CA)");
   ESP_LOGCONFIG(TAG, "  Debug Log: switch-controlled (NVS-persisted)");
 }
 

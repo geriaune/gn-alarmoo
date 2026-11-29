@@ -46,6 +46,7 @@ tailscale:
 #  login_server: "https://vpn.yourhost.com"
 #  or
 #  login_server: "http://vpn.yourhost.com:8080"
+#  derp_tls_verify: false  # only for a self-hosted DERP relay with a private/self-signed CA (default: true)
 
 logger:
   level: INFO   # change to DEBUG for more informative logs, but will spam the log with tailscale debug messages

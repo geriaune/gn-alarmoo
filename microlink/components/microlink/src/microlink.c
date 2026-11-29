@@ -121,6 +121,23 @@ static esp_err_t load_or_generate_keys(microlink_t *ml) {
     return ESP_OK;
 }
 
+void ml_rotate_node_key(microlink_t *ml) {
+    generate_keypair(ml->wg_private_key, ml->wg_public_key);
+    ESP_LOGI(TAG, "Generated a new node key (nodekey:%02x%02x%02x%02x...)",
+             ml->wg_public_key[0], ml->wg_public_key[1], ml->wg_public_key[2], ml->wg_public_key[3]);
+    nvs_handle_t nvs;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs);
+    if (err != ESP_OK) {
+        /* Same as at boot: the key still works, it just does not survive a reboot. */
+        ESP_LOGW(TAG, "NVS open failed (%d), the new node key is not persisted", err);
+        return;
+    }
+    nvs_set_blob(nvs, NVS_KEY_WG_PRI, ml->wg_private_key, 32);
+    nvs_set_blob(nvs, NVS_KEY_WG_PUB, ml->wg_public_key, 32);
+    nvs_commit(nvs);
+    nvs_close(nvs);
+}
+
 /* ============================================================================
  * cJSON PSRAM Hooks
  * ========================================================================== */
@@ -232,19 +249,27 @@ microlink_t *microlink_init(const microlink_config_t *config) {
         uint64_t base_seconds = 0;
         time_t wallclock = 0;
         time(&wallclock);
-        if (wallclock > 1700000000) {
-            base_seconds = (uint64_t)wallclock;
-        } else {
-            nvs_handle_t h;
-            if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
-                uint64_t prev = 0;
-                size_t sz = sizeof(prev);
-                nvs_get_blob(h, "wg_tai_base", &prev, &sz);
+        nvs_handle_t h;
+        if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
+            uint64_t prev = 0;
+            size_t sz = sizeof(prev);
+            nvs_get_blob(h, "wg_tai_base", &prev, &sz);
+            if (wallclock > 1700000000) {
+                /* Synced: real time, but never below what an earlier boot may have emitted. */
+                base_seconds = (uint64_t)wallclock > prev ? (uint64_t)wallclock : prev + 1;
+            } else {
                 base_seconds = prev + 86400ULL; /* +1 day per boot */
+            }
+            /* Persist on synced boots too. An unsynced boot after a synced one used to start from
+             * a counter far below the real-time stamps the peers had already seen, and every
+             * handshake we initiated was dropped as a replay until SNTP caught up. */
+            if (base_seconds > prev) {
                 nvs_set_blob(h, "wg_tai_base", &base_seconds, sizeof(base_seconds));
                 nvs_commit(h);
-                nvs_close(h);
             }
+            nvs_close(h);
+        } else if (wallclock > 1700000000) {
+            base_seconds = (uint64_t)wallclock;
         }
         wireguard_set_tai64n_base_seconds(base_seconds);
         ESP_LOGI(TAG, "TAI64N base seconds set to %llu (wallclock=%lld)",
@@ -441,6 +466,7 @@ skip_bsd_socket:
         ESP_LOGE(TAG, "Failed to create net_io task");
         return ESP_FAIL;
     }
+    __atomic_add_fetch(&ml->tasks_alive, 1, __ATOMIC_SEQ_CST);
 
     ret = xTaskCreatePinnedToCore(ml_derp_tx_task, "ml_derp_tx", ML_TASK_DERP_TX_STACK,
                                    ml, ML_TASK_DERP_TX_PRIO, &ml->derp_tx_task, ML_TASK_DERP_TX_CORE);
@@ -448,6 +474,7 @@ skip_bsd_socket:
         ESP_LOGE(TAG, "Failed to create derp_tx task");
         return ESP_FAIL;
     }
+    __atomic_add_fetch(&ml->tasks_alive, 1, __ATOMIC_SEQ_CST);
 
     /* DERP reader: split out from the unified I/O task so RX (mbedtls_ssl_read)
      * and TX (mbedtls_ssl_write) run concurrently on the same ssl context (one
@@ -459,6 +486,7 @@ skip_bsd_socket:
         ESP_LOGE(TAG, "Failed to create derp_rx task");
         return ESP_FAIL;
     }
+    __atomic_add_fetch(&ml->tasks_alive, 1, __ATOMIC_SEQ_CST);
 
     ret = xTaskCreatePinnedToCore(ml_coord_task, "ml_coord", ML_TASK_COORD_STACK,
                                    ml, ML_TASK_COORD_PRIO, &ml->coord_task, ML_TASK_COORD_CORE);
@@ -466,6 +494,7 @@ skip_bsd_socket:
         ESP_LOGE(TAG, "Failed to create coord task");
         return ESP_FAIL;
     }
+    __atomic_add_fetch(&ml->tasks_alive, 1, __ATOMIC_SEQ_CST);
 
     ret = xTaskCreatePinnedToCore(ml_wg_mgr_task, "ml_wg_mgr", ML_TASK_WG_MGR_STACK,
                                    ml, ML_TASK_WG_MGR_PRIO, &ml->wg_mgr_task, ML_TASK_WG_MGR_CORE);
@@ -473,6 +502,7 @@ skip_bsd_socket:
         ESP_LOGE(TAG, "Failed to create wg_mgr task");
         return ESP_FAIL;
     }
+    __atomic_add_fetch(&ml->tasks_alive, 1, __ATOMIC_SEQ_CST);
 
     /* WiFi is expected to be connected before microlink_start() is called.
      * Signal the event so coord/wg_mgr tasks proceed immediately. */
@@ -530,9 +560,33 @@ esp_err_t microlink_stop(microlink_t *ml) {
     /* Wait for tasks to exit (they check ML_EVT_SHUTDOWN_REQUEST).
      * Tasks call vTaskDelete(NULL) to self-delete, so we must NOT call
      * vTaskDelete() on them again — that causes a crash in uxListRemove
-     * because the task's list node is already invalid. Just wait and
-     * NULL the handles. */
-    vTaskDelay(pdMS_TO_TICKS(3000));
+     * because the task's list node is already invalid. Wait for them to
+     * sign off (ml_task_exiting) -- bounded, but NOT a fixed delay: a
+     * coord task still inside poll_map_update() after the old 3 s sleep
+     * met microlink_destroy()'s free() and died in the freed instance
+     * (PANIC, reference router, three connect requests in a row). The
+     * longest legitimate holdout is a blocking DNS lookup or a TLS
+     * handshake that shutdown() cannot interrupt, well inside 15 s. */
+    {
+        const int max_wait_ms = 15000;
+        int waited = 0;
+        while (__atomic_load_n(&ml->tasks_alive, __ATOMIC_SEQ_CST) > 0 && waited < max_wait_ms) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            waited += 50;
+        }
+        int left = __atomic_load_n(&ml->tasks_alive, __ATOMIC_SEQ_CST);
+        if (left > 0) {
+            ESP_LOGE(TAG, "%d task(s) still running %d ms after the stop request -- "
+                          "the instance will be leaked rather than freed under them", left, waited);
+            ml->stop_incomplete = true;
+        } else {
+            ESP_LOGI(TAG, "All tasks exited (%d ms)", waited);
+            /* microlink_destroy() stops again before it frees. If an earlier
+             * stop timed out but every task has signed off by now, nothing
+             * runs on the instance any more and it can be freed after all. */
+            ml->stop_incomplete = false;
+        }
+    }
 
     ml->net_io_task = NULL;
     ml->derp_tx_task = NULL;
@@ -555,6 +609,15 @@ esp_err_t microlink_stop(microlink_t *ml) {
     if (ml->stun_sock >= 0) { ml_close_sock(ml->stun_sock); ml->stun_sock = -1; }
     if (ml->stun_sock6 >= 0) { ml_close_sock(ml->stun_sock6); ml->stun_sock6 = -1; }
 
+    if (ml->stop_incomplete) {
+        /* A task still runs on this instance. IDLE would let microlink_start
+         * build a second set of tasks on top of it; ERROR keeps it out of
+         * service until microlink_destroy's second stop finds it quiescent.
+         * Ported from the Csontikka/microlink fork (ee47277). */
+        ml->state = ML_STATE_ERROR;
+        ESP_LOGE(TAG, "Stopped with a task still running: instance out of service");
+        return ESP_ERR_TIMEOUT;
+    }
     ml->state = ML_STATE_IDLE;
     ESP_LOGI(TAG, "Stopped");
     return ESP_OK;
@@ -564,6 +627,21 @@ void microlink_destroy(microlink_t *ml) {
     if (!ml) return;
 
     microlink_stop(ml);
+    if (ml->stop_incomplete) {
+        /* A task is still executing on this instance. Freeing it now is the
+         * use-after-free we are here to avoid; a leaked instance is the
+         * lesser evil and is loud in the log. */
+        ESP_LOGE(TAG, "Destroy skipped: a task still runs on this instance (leaked on purpose)");
+        return;
+    }
+    /* Only now is everything the tasks owned quiescent. The DERP TLS state
+     * and the long-poll accumulators (two PSRAM buffers of
+     * ML_JSON_BUFFER_SIZE) were never released here before: every
+     * stop/start cycle lost ~650 KB on the reference router. */
+    ml_derp_disconnect(ml);
+    ml_derp_free_saved_session(ml);
+    if (ml->h2_acc) { free(ml->h2_acc); ml->h2_acc = NULL; ml->h2_acc_len = 0; }
+    if (ml->lp_acc) { free(ml->lp_acc); ml->lp_acc = NULL; ml->lp_acc_len = 0; }
 
     /* Deinitialize peer NVS */
     ml_peer_nvs_deinit();
@@ -572,6 +650,23 @@ void microlink_destroy(microlink_t *ml) {
     if (ml->config_httpd) {
         ml_config_httpd_deinit(ml->config_httpd);
         ml->config_httpd = NULL;
+    }
+
+    /* Whatever is still queued owns heap memory: packets the disco / wg /
+     * stun consumers never got to (data), peer updates the wg_mgr never
+     * applied (the update itself). Free them before the queues go. The DERP
+     * TX queue was drained by ml_derp_disconnect() above. */
+    {
+        ml_rx_packet_t pkt;
+        QueueHandle_t rxq[] = { ml->disco_rx_queue, ml->wg_rx_queue, ml->stun_rx_queue };
+        for (size_t i = 0; i < sizeof(rxq) / sizeof(rxq[0]); i++) {
+            if (!rxq[i]) continue;
+            while (xQueueReceive(rxq[i], &pkt, 0) == pdTRUE) free(pkt.data);
+        }
+        ml_peer_update_t *upd;
+        if (ml->peer_update_queue) {
+            while (xQueueReceive(ml->peer_update_queue, &upd, 0) == pdTRUE) free(upd);
+        }
     }
 
     /* Delete queues */
@@ -597,6 +692,14 @@ void microlink_destroy(microlink_t *ml) {
 /* ============================================================================
  * State Queries
  * ========================================================================== */
+
+void ml_task_exiting(microlink_t *ml) {
+    if (ml) __atomic_sub_fetch(&ml->tasks_alive, 1, __ATOMIC_SEQ_CST);
+}
+
+bool microlink_restart_requested(const microlink_t *ml) {
+    return ml != NULL && ml->restart_requested;
+}
 
 microlink_state_t microlink_get_state(const microlink_t *ml) {
     return ml ? ml->state : ML_STATE_IDLE;
@@ -725,6 +828,9 @@ const char *microlink_get_derp_region_name(const microlink_t *ml, uint16_t regio
     }
     return NULL;
 }
+
+esp_err_t microlink_set_wg_tx_copyfree(microlink_t *ml, bool on) { return ml_wg_set_tx_copyfree(ml, on); }
+bool microlink_get_wg_tx_copyfree(const microlink_t *ml) { return ml ? ml->wg_tx_copyfree : false; }
 
 int microlink_get_derp_rtts(const microlink_t *ml, microlink_derp_rtt_t *out, int max) {
     if (!ml || !out || max <= 0) return 0;

@@ -195,6 +195,12 @@ differences from upstream as of **v2.0.2**:
   hardware module.
 - **`login_server` now also accepts `https://` URLs** for self-hosted
   Headscale — previously only `http://` worked.
+- **The DERP relay's TLS certificate is verified by default**
+  (`derp_tls_verify: true`), against the ESP-IDF public-CA bundle. Set
+  `derp_tls_verify: false` under `tailscale:` only if you self-host a DERP
+  relay with a private or self-signed CA.
+- **An expired node key is replaced and the VPN restarts on its own**, without
+  a reboot.
 - **Logger defaults to `level: INFO`** (per upstream's own recommendation) to
   suppress noisy Tailscale/microlink debug messages on the serial console;
   switch to `DEBUG` if you need the verbose output.
