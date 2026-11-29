@@ -13,6 +13,14 @@ vendors that code — those version numbers and issue/PR links refer to the
 
 ## [Unreleased]
 
+## [2.3.0] — 2026-11-30
+
+Updates the vendored microlink to upstream v0.5.33, turns on DERP relay
+certificate checks, and encrypts OTA uploads. **The `paradox-*.yaml` configs now
+need ESPHome 2026.9.0 or newer**, and a device flashed with an OTA password needs
+one migration install (see Security below). Tested with Headscale and Tailscale
+on ESPHome 2026.9.0.
+
 ### Security
 - **OTA uploads are encrypted in all `paradox-*.yaml` configs.** `ota:` now
   uses `encryption:`, which reuses the `api:` encryption key, in place of the
@@ -22,17 +30,14 @@ vendors that code — those version numbers and issue/PR links refer to the
   runs a password-protected firmware needs one migration install first: keep
   its old `password:` and uncomment `allow_plaintext_upload: true`, install,
   then remove both lines. The configs explain this in comments.
+- **DERP relay TLS certificates are now verified by default.** New
+  `derp_tls_verify:` option under `tailscale:` (default `true`), checked
+  against the ESP-IDF public-CA bundle. Before, the DERP relay's certificate
+  was never checked. Set `derp_tls_verify: false` only for a self-hosted relay
+  with a private or self-signed CA. If verification fails, the boot log says so.
+  The control-plane connection was already verified.
 
 ### Changed
-- **`rgb_order: GRB` renamed to `channel_colors: GRB`** on the status LED
-  (`esp32_rmt_led_strip`) in the v2 configs. ESPHome 2026.9 deprecates
-  `rgb_order`, and it is removed in 2027.3.0. No change in behaviour.
-
-### Fixed
-- **No more `parse_esphome_version() is deprecated` warning.** The bundled
-  `stream_server` component now reads ESPHome's version string itself, ahead of
-  the function's removal in ESPHome 2027.2.0. It still requests UART RX
-  loop-wakeups only on ESPHome 2025.12 to 2026.2. No change in behaviour.
 - **Vendored microlink updated** to the copy shipped in upstream
   `Csontikka/esphome-tailscale` `3f53e67` (v0.5.33, 2026-11-29). The previous
   copy matched upstream `2527581` (v0.5.4, 2026-07-29). This pulls in the
@@ -40,20 +45,24 @@ vendors that code — those version numbers and issue/PR links refer to the
   (ESP32-C3) no longer trip the task watchdog while connecting, the tunnel MTU
   is now 1280, WireGuard key and handshake lifetimes follow the protocol, an
   expired node key is replaced instead of being fatal, and DERP and DISCO are
-  more reliable. `components/tailscale` stays on the 0.5.4-based code apart from the two
-  changes below; the new microlink API is all additions.
-- **DERP relay TLS certificates are now verified by default.** New
-  `derp_tls_verify:` option under `tailscale:` (default `true`), checked
-  against the ESP-IDF public-CA bundle. Before, the DERP relay's certificate
-  was never checked. Set `derp_tls_verify: false` only for a self-hosted relay
-  with a private or self-signed CA. If verification fails, the boot log says so.
-  The control-plane connection was already verified.
-- **An expired node key no longer needs a reboot.** When microlink replaces an
-  expired node key while running, the component now stops the instance and
-  starts a fresh one that registers with the new key.
+  more reliable. `components/tailscale` stays on the 0.5.4-based code apart from the
+  DERP certificate check and the node-key restart; the new microlink API is all
+  additions.
 - Our local `/key?v=88` fix is now upstream and was dropped. The two
   `__attribute__((unused))` warning silencers (`ml_h2.c`, `nacl_box.c`) were
   applied again.
+- **`rgb_order: GRB` renamed to `channel_colors: GRB`** on the status LED
+  (`esp32_rmt_led_strip`) in the v2 configs. ESPHome 2026.9 deprecates
+  `rgb_order`, and it is removed in 2027.3.0. No change in behaviour.
+
+### Fixed
+- **An expired node key no longer needs a reboot.** When microlink replaces an
+  expired node key while running, the component now stops the instance and
+  starts a fresh one that registers with the new key.
+- **No more `parse_esphome_version() is deprecated` warning.** The bundled
+  `stream_server` component now reads ESPHome's version string itself, ahead of
+  the function's removal in ESPHome 2027.2.0. It still requests UART RX
+  loop-wakeups only on ESPHome 2025.12 to 2026.2. No change in behaviour.
 
 ## [2.2.1] — 2026-08-18
 
