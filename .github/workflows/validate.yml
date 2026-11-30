@@ -100,6 +100,9 @@ jobs:
     # catches C++ breakage, missing includes, or a microlink API drift
     # before it lands on main and reaches users via packages: ref: main.
     strategy:
+      # build every config even when one fails, so a failure in one config
+      # does not cancel the others and hide whether they still build
+      fail-fast: false
       matrix:
         config: [paradox-sp6000.yaml, paradox-sp7000.yaml, 'paradox-sp7000+.yaml',
                  paradox-sp6000-v1.yaml, paradox-sp7000-v1.yaml, 'paradox-sp7000+-v1.yaml']

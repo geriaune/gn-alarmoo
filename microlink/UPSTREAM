@@ -1,0 +1,8 @@
+# Where this vendored microlink/ copy comes from. Read by
+# .github/workflows/check-microlink-update.yml - update it on every re-sync.
+#
+# Source: microlink/ in https://github.com/Csontikka/esphome-tailscale
+# Line 1 below: the last upstream commit that touched microlink/ in the synced copy.
+# Local changes on top: __attribute__((unused)) on hpack_literal_new() (ml_h2.c)
+# and xsalsa20() (nacl_box.c), to silence unused-function warnings.
+5e3f4f86f6f8711af8b5ff3b16714889a055ea62

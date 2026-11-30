@@ -1,5 +1,10 @@
 name: Check microlink upstream updates
 
+# microlink/ is vendored from Csontikka/esphome-tailscale (its microlink/ folder),
+# not from a standalone microlink repo. This compares the newest upstream commit
+# that touched microlink/ with the one recorded in microlink/UPSTREAM, and opens
+# an issue when upstream has moved on.
+
 on:
   schedule:
     - cron: '0 8 * * 1'  # Every Monday at 8:00 UTC
@@ -13,42 +18,78 @@ jobs:
       issues: write
 
     steps:
-      - name: Check for upstream changes
-        id: check
-        run: |
-          # Get latest commit from upstream
-          UPSTREAM_SHA=$(git ls-remote https://github.com/CamM2325/microlink.git HEAD | cut -f1)
-          # Get latest commit from our fork
-          FORK_SHA=$(git ls-remote https://github.com/Csontikka/microlink.git HEAD | cut -f1)
+      - uses: actions/checkout@v7
 
-          echo "upstream=$UPSTREAM_SHA" >> $GITHUB_OUTPUT
-          echo "fork=$FORK_SHA" >> $GITHUB_OUTPUT
-
-          if [ "$UPSTREAM_SHA" != "$FORK_SHA" ]; then
-            echo "changed=true" >> $GITHUB_OUTPUT
-            echo "Upstream has new commits!"
-          else
-            echo "changed=false" >> $GITHUB_OUTPUT
-            echo "Fork is up to date."
-          fi
-
-      - name: Create issue if upstream changed
-        if: steps.check.outputs.changed == 'true'
+      - name: Compare vendored microlink with upstream
         uses: actions/github-script@v9
         with:
           script: |
-            const issues = await github.rest.issues.listForRepo({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              state: 'open',
-              labels: 'upstream-update'
+            const fs = require('fs');
+            // First non-comment, non-empty line of microlink/UPSTREAM is the vendored commit.
+            const vendored = fs.readFileSync('microlink/UPSTREAM', 'utf8')
+              .split('\n').map(l => l.trim()).find(l => l && !l.startsWith('#'));
+            if (!/^[0-9a-f]{40}$/.test(vendored || '')) {
+              core.setFailed(`microlink/UPSTREAM has no valid commit SHA (got "${vendored}")`);
+              return;
+            }
+
+            const { data: commits } = await github.rest.repos.listCommits({
+              owner: 'Csontikka', repo: 'esphome-tailscale', path: 'microlink', per_page: 1,
             });
-            if (issues.data.length === 0) {
+            const latest = commits[0].sha;
+            core.info(`vendored: ${vendored}`);
+            core.info(`upstream: ${latest}`);
+            if (latest === vendored) {
+              core.info('Vendored microlink is up to date.');
+              return;
+            }
+
+            const { data: compare } = await github.rest.repos.compareCommitsWithBasehead({
+              owner: 'Csontikka', repo: 'esphome-tailscale', basehead: `${vendored}...${latest}`,
+            });
+            const touching = [];
+            for (const c of compare.commits) {
+              const { data: full } = await github.rest.repos.getCommit({
+                owner: 'Csontikka', repo: 'esphome-tailscale', ref: c.sha,
+              });
+              if (full.files.some(f => f.filename.startsWith('microlink/'))) {
+                touching.push(`- [\`${c.sha.slice(0, 7)}\`](${c.html_url}) ${c.commit.message.split('\n')[0]}`);
+              }
+            }
+
+            const body = [
+              'Upstream [Csontikka/esphome-tailscale](https://github.com/Csontikka/esphome-tailscale) has changed `microlink/` since the vendored copy.',
+              '',
+              `Vendored: \`${vendored}\``,
+              `Upstream: \`${latest}\``,
+              '',
+              '**Upstream commits touching `microlink/`:**',
+              ...(touching.length ? touching : ['- (could not list them; see the compare link below)']),
+              '',
+              `[Full compare](${compare.html_url})`,
+              '',
+              '**Action needed:**',
+              '1. Review the changes, including any API changes in `include/microlink.h` that `components/tailscale` must wire up.',
+              '2. Copy upstream `microlink/` into this repo and re-apply the local changes listed in `microlink/UPSTREAM`.',
+              '3. Put the new upstream SHA in `microlink/UPSTREAM`.',
+              '4. Build and flash a v2 module, test against Headscale and Tailscale.',
+            ].join('\n');
+
+            const { data: open } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo, state: 'open', labels: 'upstream-update',
+            });
+            if (open.length === 0) {
               await github.rest.issues.create({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                title: 'Microlink upstream has new updates',
-                body: `The upstream [CamM2325/microlink](https://github.com/CamM2325/microlink) has new commits.\n\nUpstream: \`${{ steps.check.outputs.upstream }}\`\nFork: \`${{ steps.check.outputs.fork }}\`\n\n**Action needed:**\n1. Sync fork on GitHub (Csontikka/microlink → Sync fork)\n2. Review changes for breaking changes\n3. Copy updated microlink/ into this repo\n4. Test build + flash`,
-                labels: ['upstream-update']
+                owner: context.repo.owner, repo: context.repo.repo,
+                title: 'Vendored microlink is behind upstream esphome-tailscale',
+                body, labels: ['upstream-update'],
+              });
+            } else {
+              // keep the one open issue current instead of opening duplicates
+              await github.rest.issues.update({
+                owner: context.repo.owner, repo: context.repo.repo,
+                issue_number: open[0].number,
+                title: 'Vendored microlink is behind upstream esphome-tailscale',
+                body,
               });
             }
