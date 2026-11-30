@@ -61,7 +61,7 @@ you point PAI and the ESPHome integration at the module's LAN IP instead.
 ## How It Works
 
 ```
-Paradox Panel  ──serial──►  ESP32-C3/S3  ──Wi-Fi──►  [Tailscale VPN — v2, S3 only]  ──►  Home Assistant
+Paradox Panel  ──serial──►  ESP32-C3/S3 [Tailscale VPN — v2, S3 only]  ──Wi-Fi──►  Home Assistant
                                                                               │
                                                                          PAI App + MQTT
 ```
