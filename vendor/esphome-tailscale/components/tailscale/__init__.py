@@ -11,6 +11,22 @@ from esphome.components.esp32 import (
 )
 from esphome.components import binary_sensor, text_sensor, sensor
 
+# ESPHome 2026.11+ compiles the mbedTLS TLS stack, the esp-tls wrapper and the
+# certificate bundle OUT of the build unless a component asks for them, and only
+# the helpers below can ask (raw CONFIG_MBEDTLS_* sdkconfig options are
+# overridden). microlink needs all of them: esp_tls for the control plane,
+# mbedTLS directly for the DERP relay (incl. session resume), and the CA bundle to
+# verify both. Older ESPHome has no such helpers and keeps TLS on by default.
+try:
+    from esphome.components.esp32 import (
+        request_tls,
+        require_full_certificate_bundle,
+        require_mbedtls_sha512,
+        require_mbedtls_tls_extras,
+    )
+except ImportError:  # ESPHome < 2026.11
+    request_tls = None
+
 CODEOWNERS = ["@esphome-tailscale"]
 DEPENDENCIES = ["esp32"]
 AUTO_LOAD = ["binary_sensor", "text_sensor", "sensor", "button", "switch", "text"]
@@ -82,6 +98,14 @@ async def to_code(config):
     ml_src = f"{ml_base}/src"
     override_h = f"{ml_base}/ml_config_override.h"
 
+    if request_tls is not None:
+        request_tls()  # mbedTLS TLS client + esp-tls wrapper
+        require_full_certificate_bundle()  # self-hosted servers may use any public CA
+        require_mbedtls_sha512()  # SHA-384 certificates, e.g. Let's Encrypt ECDSA chains
+        # Headscale / DERP servers are arbitrary servers ESPHome cannot vet, and the
+        # DERP client resumes TLS sessions: keep the optional TLS features too.
+        require_mbedtls_tls_extras()
+
     # Required ESP-IDF sdkconfig for Tailscale/WireGuard
     add_idf_sdkconfig_option("CONFIG_SPIRAM", True)
     add_idf_sdkconfig_option("CONFIG_SPIRAM_IGNORE_NOTFOUND", True)
@@ -112,8 +136,11 @@ async def to_code(config):
     # Add microlink include paths. On older ESPHome (and the arduino path)
     # these -I flags let the headers resolve directly; on the 2026.7+ esp-idf
     # build they don't propagate, but the component REQUIRE (below) covers it.
-    cg.add_build_flag(f"-I{ml_include}")
-    cg.add_build_flag(f"-I{ml_src}")
+    # ESPHome 2026.11+ (detected by request_tls) warns that it ignores them, so
+    # only pass them where they can still matter.
+    if request_tls is None:
+        cg.add_build_flag(f"-I{ml_include}")
+        cg.add_build_flag(f"-I{ml_src}")
 
     # Wire the vendored microlink ESP-IDF components into the build via
     # ESPHome's official add_idf_component() with a local `path`. This replaces

@@ -13,6 +13,25 @@ vendors that code — those version numbers and issue/PR links refer to the
 
 ## [Unreleased]
 
+### Fixed
+- **Builds on ESPHome 2026.11 again.** ESPHome 2026.11 leaves the mbedTLS TLS
+  stack, the `esp-tls` wrapper and the CA certificate bundle out of the build
+  unless a component asks for them. The `tailscale` component did not ask, so
+  microlink failed to compile (`implicit declaration of function
+  'mbedtls_ssl_set_session'` in `ml_derp.c`). It now asks for TLS, the full CA
+  bundle, SHA-384 and the optional TLS features, through ESPHome's own helpers.
+  Without these, HTTPS `login_server` and the DERP relay could not work at all.
+  On older ESPHome, which has no such helpers and keeps TLS on by default,
+  nothing changes.
+- **No more `Build flag '-I…microlink…' is ignored` warnings on ESPHome
+  2026.11.** The microlink `-I` include flags are only passed on older ESPHome.
+  On newer versions `add_idf_component()` already provides the include paths.
+
+### CI
+- The compile job no longer cancels the other configs when one fails.
+- The microlink upstream check now tracks where `microlink/` is actually copied
+  from (`Csontikka/esphome-tailscale`), recorded in `microlink/UPSTREAM`.
+
 ## [2.3.0] — 2026-11-30
 
 Updates the vendored microlink to upstream v0.5.33, turns on DERP relay
