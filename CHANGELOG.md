@@ -13,6 +13,9 @@ vendors that code — those version numbers and issue/PR links refer to the
 
 ## [Unreleased]
 
+### CI
+- `github/codeql-action` bumped from v4.37.3 to v4.39.5 (supersedes Dependabot PR #10).
+
 ## [2.3.1] — 2026-11-30
 
 Fixes the build on ESPHome 2026.11, which failed for 2.3.0. Tested building and
