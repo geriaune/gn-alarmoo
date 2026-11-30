@@ -13,6 +13,10 @@ vendors that code — those version numbers and issue/PR links refer to the
 
 ## [Unreleased]
 
+## [2.3.2] — 2026-12-01
+
+CI-only release. No firmware or config change: devices on 2.3.1 need no update.
+
 ### CI
 - `github/codeql-action` bumped from v4.37.3 to v4.39.5 (supersedes Dependabot PR #10).
 
