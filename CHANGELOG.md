@@ -13,6 +13,13 @@ vendors that code — those version numbers and issue/PR links refer to the
 
 ## [Unreleased]
 
+### Documentation
+- **README brought up to date with 2.3.x:** an ESPHome version table per
+  release, the ESPHome 2026.11 TLS fix and the microlink sync (with
+  `microlink/UPSTREAM`) under *About This Fork*, OTA encryption with the API key
+  and `derp_tls_verify: false` in the secrets section, and a warning that upstream
+  `oxan/esphome-stream-server` does not build on current ESPHome.
+
 ## [2.3.2] — 2026-12-01
 
 CI-only release. No firmware or config change: devices on 2.3.1 need no update.

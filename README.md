@@ -159,10 +159,18 @@ Working stack for release tags `v1.x`:
 Working stack for release tags `v2.x`:
 - Headscale version v0.29.3
 - Tailscale (2026-08-03)
-- ESPHome Device Builder version: 2026.9.0 and 2026.11 (v2.3.0 and later need 2026.9.0 or newer, and ESPHome 2026.11 needs v2.3.1 or newer; v2.0–v2.2 tested on 2026.7.3)
+- ESPHome Device Builder version: 2026.11 (also tested on 2026.9.0)
 - WiFi and cellular networks
 - gn-alarmoo v2 hardware module (`paradox-*.yaml`)
 - gn-alarmoo v1 hardware module (`paradox-*-v1.yaml`, Wi-Fi only — no Headscale/Tailscale involved)
+
+ESPHome support per `v2.x` release:
+
+| Release | ESPHome |
+|---|---|
+| `v2.3.1` and later | 2026.9.0 or newer, including 2026.11 |
+| `v2.3.0` | 2026.9.0 or newer, but does **not** build on 2026.11 — use `v2.3.1` |
+| `v2.0` – `v2.2` | tested on 2026.7.3 |
 
 ---
 
@@ -171,14 +179,25 @@ Working stack for release tags `v2.x`:
 This repo vendors and patches the upstream `esphome-tailscale` and
 `esphome-stream-server` components rather than pulling them live from
 upstream, so an upstream change can't unexpectedly break your build. Notable
-differences from upstream as of **v2.0.2**:
+differences from upstream as of **v2.3.2**:
 
 - **Builds on current ESPHome.** Upstream `oxan/esphome-stream-server` calls
   `esphome::network::get_use_address()`, which was renamed/removed in ESPHome
   ≥ 2025.11.0 (replaced by `get_use_address_to()`) — upstream fails to
   compile on recent ESPHome versions. This fork's vendored `stream_server`
   component is patched to use the current API, so `paradox-*.yaml` builds
-  cleanly on current ESPHome (last verified: 2026.7.3).
+  cleanly on current ESPHome (last verified: 2026.11).
+- **Builds on ESPHome 2026.11.** ESPHome 2026.11 leaves TLS and the CA
+  certificate bundle out of the build unless a component asks for them. The
+  vendored `tailscale` component now asks, so microlink compiles and HTTPS
+  `login_server` and the DERP relay keep working (v2.3.1).
+- **microlink kept in sync with upstream.** The vendored `microlink/` is the
+  copy from upstream `esphome-tailscale` (currently v0.5.33), which includes
+  among others the fix for single-core chips tripping the task watchdog while
+  connecting and the 1280-byte tunnel MTU. The upstream commit it matches, and
+  the local changes on top, are recorded in
+  [microlink/UPSTREAM](microlink/UPSTREAM); a weekly workflow opens an issue
+  when upstream moves on.
 - **No telemetry.** Anonymous telemetry (on by default upstream, phoning
   home to a Cloudflare Worker on boot and roughly daily) has been removed
   entirely — both the device-side sender and the collector backend. Nothing
@@ -187,7 +206,7 @@ differences from upstream as of **v2.0.2**:
   hardcoded to request `/key?v=88` while the handshake itself declared a
   newer protocol version, so Headscale ≥ 0.24 rejected the connection with
   "unsupported client version." Both request paths now consistently use the
-  same protocol version.
+  same protocol version. (Fixed here first; upstream has since fixed it too.)
 - Per-panel configs (`paradox-sp6000.yaml`, `paradox-sp7000.yaml`,
   `paradox-sp7000+.yaml`) confirmed against real hardware, with the tested
   software/hardware stack documented above. The matching `-v1.yaml` files are
@@ -228,6 +247,7 @@ Key settings — see the full file in this repo for the complete config.
 > The following pasted Tailscale package and stream server `external_components` code is for the original repositories.
 > The `paradox-*.yaml` files in this repo use explicit refs to my repository for supported alarm panels, so ESPHome upgrades are less likely to break your alarm panel integration.
 > If you want the latest upstream version or a specific release, replace those YAML lines with the code shown below.
+> Note that upstream `oxan/esphome-stream-server` does **not** build on ESPHome 2025.11 or newer (see *About This Fork*), so keep this repo's `stream_server` on current ESPHome.
 
 ```yaml
 ...
@@ -265,6 +285,15 @@ tailscale_auth_key: "tskey-auth-****"   # v2 module only — generate one by add
 The API encryption key is referenced as `!secret api_encryption_key` rather than
 being written into the YAML, so no usable key ships in this repo. Copy the key
 ESPHome generates for your device into your ESPHome secrets.
+
+The same key also encrypts and authenticates OTA updates (`ota:` →
+`encryption:`), so there is no separate OTA password. A module flashed earlier
+with an OTA password needs one migration install first; the comments in the
+`ota:` block of each config walk through it.
+
+Self-hosting a DERP relay with a private or self-signed certificate? Add
+`derp_tls_verify: false` under `tailscale:` (v2 only). Relays with a public
+certificate, including Let's Encrypt, need nothing.
 
 After flashing a **v2** module, find the Tailscale IP in the ESP logs or your Tailscale dashboard, then uncomment and set `use_address` in your ESPHome `paradox.yaml` file.
 
