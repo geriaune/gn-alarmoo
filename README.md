@@ -159,7 +159,7 @@ Working stack for release tags `v1.x`:
 Working stack for release tags `v2.x`:
 - Headscale version v0.29.3
 - Tailscale (2026-08-03)
-- ESPHome Device Builder version: 2026.9.0 (v2.3.0 and later need 2026.9.0 or newer; v2.0–v2.2 tested on 2026.7.3)
+- ESPHome Device Builder version: 2026.9.0 and 2026.11 (v2.3.0 and later need 2026.9.0 or newer, and ESPHome 2026.11 needs v2.3.1 or newer; v2.0–v2.2 tested on 2026.7.3)
 - WiFi and cellular networks
 - gn-alarmoo v2 hardware module (`paradox-*.yaml`)
 - gn-alarmoo v1 hardware module (`paradox-*-v1.yaml`, Wi-Fi only — no Headscale/Tailscale involved)

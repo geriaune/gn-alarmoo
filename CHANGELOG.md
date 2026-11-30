@@ -13,6 +13,11 @@ vendors that code — those version numbers and issue/PR links refer to the
 
 ## [Unreleased]
 
+## [2.3.1] — 2026-11-30
+
+Fixes the build on ESPHome 2026.11, which failed for 2.3.0. Tested building and
+connecting on ESPHome 2026.11.
+
 ### Fixed
 - **Builds on ESPHome 2026.11 again.** ESPHome 2026.11 leaves the mbedTLS TLS
   stack, the `esp-tls` wrapper and the CA certificate bundle out of the build
