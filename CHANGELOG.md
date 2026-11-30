@@ -13,6 +13,11 @@ vendors that code — those version numbers and issue/PR links refer to the
 
 ## [Unreleased]
 
+## [2.3.3] — 2026-12-01
+
+Documentation-only release. No firmware or config change: devices on 2.3.1 or
+2.3.2 need no update.
+
 ### Documentation
 - **README brought up to date with 2.3.x:** an ESPHome version table per
   release, the ESPHome 2026.11 TLS fix and the microlink sync (with

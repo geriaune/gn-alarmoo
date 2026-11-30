@@ -179,7 +179,7 @@ ESPHome support per `v2.x` release:
 This repo vendors and patches the upstream `esphome-tailscale` and
 `esphome-stream-server` components rather than pulling them live from
 upstream, so an upstream change can't unexpectedly break your build. Notable
-differences from upstream as of **v2.3.2**:
+differences from upstream as of **v2.3.3**:
 
 - **Builds on current ESPHome.** Upstream `oxan/esphome-stream-server` calls
   `esphome::network::get_use_address()`, which was renamed/removed in ESPHome
