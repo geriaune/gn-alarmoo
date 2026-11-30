@@ -60,13 +60,39 @@ you point PAI and the ESPHome integration at the module's LAN IP instead.
 
 ## How It Works
 
+**v2 module — the VPN runs on the ESP itself:**
+
 ```
-Paradox Panel  ──serial──►  ESP32-C3/S3 [Tailscale VPN — v2, S3 only]  ──Wi-Fi──►  Home Assistant
-                                                                              │
-                                                                         PAI App + MQTT
+  Paradox panel
+       │  serial cable
+       ▼
+  ESP32-S3 ── Tailscale (WireGuard) runs on the chip and encrypts the stream
+       │
+       │  Wi-Fi ─► router ─► LAN / internet       [already encrypted, end to end]
+       ▼
+  Home Assistant ── Tailscale app decrypts
+       │
+       ▼
+  PAI app ─► MQTT ─► HA entities
 ```
 
-The ESP32 exposes the panel's UART over Wi-Fi (port `10000`). The **Paradox Alarm Interface (PAI)** app in Home Assistant connects to it, decodes the data, and pushes it to an MQTT broker — making all zones, sensors and PGMs available as HA entities.
+**v1 module — Wi-Fi only, no VPN:**
+
+```
+  Paradox panel ──serial──► ESP32-C3/S3 ──Wi-Fi, NOT encrypted──► Home Assistant ─► PAI app ─► MQTT
+                                          (keep it on your LAN)
+```
+
+The ESP32 exposes the panel's UART on port `10000`. On a v2 module the ESP is a
+node on your tailnet: the stream is encrypted by WireGuard on the ESP **before**
+it goes out over Wi-Fi, so it crosses your Wi-Fi, router and the internet
+encrypted and is only decrypted by Tailscale on the Home Assistant side. On a v1
+module the same stream goes over Wi-Fi in plain form, so keep that module on an
+isolated local network (see *Network Security* above).
+
+The **Paradox Alarm Interface (PAI)** app in Home Assistant connects to port
+`10000`, decodes the data, and pushes it to an MQTT broker — making all zones,
+sensors and PGMs available as HA entities.
 
 > ⚠️ **Important:** (v2 module) When using the Plug-and-Play cable, serial communication over USB must be redirected to `UART0` — making GPIO19/20 available for panel communication (port marked as "USB"). The v1 configs leave `logger:` on its defaults: the C3 pinout uses GPIO6/7 for the panel, so there is no clash with the logger to route around.
 > 

@@ -13,6 +13,17 @@ vendors that code — those version numbers and issue/PR links refer to the
 
 ## [Unreleased]
 
+### Documentation
+- **"How It Works" diagram redrawn** to show that on a v2 module Tailscale
+  (WireGuard) runs on the ESP itself: the panel stream is encrypted on the chip
+  before it goes out over Wi-Fi, crosses Wi-Fi, router and internet encrypted,
+  and is only decrypted on the Home Assistant side. The v1 path is shown
+  separately as unencrypted, LAN only.
+
+### Changed
+- `.vscode/` (local editor settings) is no longer tracked and is now in
+  `.gitignore`.
+
 ## [2.3.3] — 2026-12-01
 
 Documentation-only release. No firmware or config change: devices on 2.3.1 or
